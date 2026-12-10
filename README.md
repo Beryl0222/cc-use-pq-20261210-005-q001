@@ -21,6 +21,17 @@
 
 - 目录 JSON 的顶层有 `festival`、`partners`、`rooms`、`films`。场地含 `id`、`district`、`capacity`、`tracks`。片目含 `id`、`title`、`holders`、`editions`。每个版本登记 `id`、整数分钟 `runtime` 和支持的 `tracks`。
 - 排期 JSON 包含 `requests` 和已确认的 `bookings`。请求含 `id`、`film`、`edition`、`track`、`use`、`seats`、`received`、`priority`、`earliest`、`latest` 和 `choices`。用途取 `lesson` 或 `public`，优先级 1 到 5，越大越先。候选位按提供顺序尝试，每项包含 `id`、`room`、`start`。确认场次登记 `id`、`room`、`begin`、`end`。时段使用左闭右开整数分钟。
+
+### 主题场
+
+主题场是一张票连看两部片，登记在 `requests` 里带 `segments` 的一项（或 `themes` 数组，或按 `theme`/`position` 分次交来的若干请求）：
+
+- 含 `id`、`theme`、`use`、`seats`、`received`、`priority`、`earliest`、`latest`、`changeover`、`segments` 和 `choices`。`changeover` 可取整数分钟，或 `{ minutes, note }`；说明可包含逗号、引号和换行。
+- `segments` 按节目单顺序排列，每段自带 `film`、`edition`、`track`，并可覆盖 `use`、`seats`、`received` 和 `earliest`/`latest`。段内不开候选位：整个主题场共用一个 `choices`。
+- `count` 声明应有几段。缺段时该组保持收件状态（`incomplete`），既不占用场地也不消耗许可次数，更不会退化成普通单片先排。
+- 按 `theme` 分次交来的请求用 `theme`、`position`、`count` 归组；也可以用 `themes` 数组按顺序列出认领未请求的 `id`。整组信息不足时先保留，凑齐后再判断。
+
+主题场按整场判断：任一段的版本、音轨、座位、时段、场地占用、停用或权利人授权不通过，整个候选位即被否决，已通过的段也不记账。换片空档只出现在段与段之间，归本主题场使用；下一场可以在整场结束的那一分钟开始（左闭右开）。结果里 `candidates` 保留每个候选位的逐段判断，`segments` 记录采用场次的逐段起止与所用授权，`report.themes` 按段列出实际使用的许可与原始字节位置。
 - 清单 JSON 包含 `sources`。每项包含 `label`、相对 `file`，可选独立 `handover`。交接单格式版本 `screening-handover/1`，还要登记 `file` 标签、`deliveryCount`、`issuedAt` 和 `receipts`。每项收件声明包含 `partner`、`delivery`、`received`、`digest`、`records`。交接单指出实收与声明差异。授权可用性由原始封册和登记规则决定。
 - 交接 CSV 使用 UTF-8。字段内逗号、引号和换行使用双引号包住，引号加倍。记录以 LF 或 CRLF 结束。可以任意切分读取，包括切在一个 UTF-8 字符内部。
 - `OPEN,1,机构,交接号,收件分` 开册，`CLOSE,正文行数,摘要` 结册。册正文摘要是每行原始字节 SHA-256 的 32 字节摘要顺序拼接后再做 SHA-256。册字节指纹额外包括开册和结册。偏移从 0 开始，结束偏移不含在原文内，原文包含换行符。
@@ -31,3 +42,5 @@
 未来收件在历史时点不可见。只有完整封册进入登记。同一机构的同一交接号若出现内容分歧，该收件号进入争议；字节相同的副本只登记一次。修订应连续，停用和授权按登记材料分别撤回，地域、用途和版本范围保持原登记约定。独立交接单有自己的出具时点。保留旧期所用的原始输入，可以重新验证当时的决定。
 
 按优先级、收件时间和编号安排场次。候选位需满足目录、时段、场地能力、无重叠占用、无有效停用及每个共同权利人都有有效授权。未选的候选位不占场地或配额。多个许可同时可用时，优先使用最早到期的合法许可。一期重新计算只使用本期分配结果。调整程序输入后签发新档，再比较差异。档案摘要用来核对内容，独立证据查回同时检查原件完整摘要和所引用的准确字节。
+
+主题场以整场为单位占用一个厅和一份配额：候选位只有在全部段落都通过时才提交，试算失败的候选位不留下任何占用或已用次数。同一主题场的两段可以共用一次许可用量，但不能合计超过其场次上限。`intake` 会按候选位和段落指出某份收件影响了哪一个候选、哪一段；`compare` 对主题场给出 `segments` 变化并保留各候选位的失败段落；`verify` 仍使用签发时的原始输入和时点重算，主题场与普通单片共用同一套复算规则。

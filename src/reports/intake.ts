@@ -45,6 +45,7 @@ function affectedScreenings(report: Report, partner: string, delivery: string) {
   const results = [];
   for (const screening of report.screenings) {
     const usages = [];
+    const themes = [];
     for (const attempt of screening.attempts) {
       const matches = (origin: { partner: string; delivery: string }) =>
         origin.partner === partner && origin.delivery === delivery;
@@ -57,7 +58,26 @@ function affectedScreenings(report: Report, partner: string, delivery: string) {
         usages.push({ choice: attempt.choice, state: attempt.code, holds, reviewed, selected });
       }
     }
-    if (usages.length) results.push({ request: screening.id, outcome: screening.outcome, usages });
+    // For a theme session, name the exact candidate and segment that this
+    // receipt touched, so a failure can be traced to one film of the bill.
+    for (const candidate of screening.candidates ?? []) {
+      for (const segment of candidate.segments) {
+        const matches = (origin: { partner: string; delivery: string }) =>
+          origin.partner === partner && origin.delivery === delivery;
+        const holds = (segment.holds ?? []).filter(row => matches(row.origin)).map(row => row.reference);
+        const reviewed = (segment.holders ?? []).flatMap(row => row.candidates.filter(item => matches(item.origin))
+          .map(item => item.reference));
+        const selected = screening.selected !== candidate.choice ? [] : (segment.holders ?? [])
+          .flatMap(row => row.selected && matches(row.selected.origin) ? [row.selected.reference] : []);
+        if (!holds.length && !reviewed.length && !selected.length) continue;
+        themes.push({ choice: candidate.choice, candidate: candidate.code, position: segment.position,
+          film: segment.film, edition: segment.edition, state: segment.code, holds, reviewed, selected });
+      }
+    }
+    if (usages.length || themes.length) {
+      results.push({ request: screening.id, outcome: screening.outcome,
+        ...(screening.theme ? { theme: true } : {}), usages, ...(themes.length ? { segments: themes } : {}) });
+    }
   }
   return results;
 }

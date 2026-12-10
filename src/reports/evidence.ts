@@ -24,16 +24,22 @@ function originIdentity(value: unknown): Origin {
 
 function decisionOrigins(decision: Decision) {
   const found = new Map<string, Origin>();
-  for (const attempt of decision.attempts) {
+  const cite = (holds: { origin: Origin }[] | undefined, holders: { candidates: { origin: Origin }[] }[] | undefined) => {
     const cited = [
-      ...(attempt.holds ?? []).map(row => row.origin),
-      ...(attempt.holders ?? []).flatMap(row => row.candidates.map(item => item.origin)),
+      ...(holds ?? []).map(row => row.origin),
+      ...(holders ?? []).flatMap(row => row.candidates.map(item => item.origin)),
     ];
     for (const value of cited) {
       const origin = originIdentity(value);
       const key = [origin.file, origin.start, origin.end, origin.sha].join("/");
       found.set(key, origin);
     }
+  };
+  for (const attempt of decision.attempts) cite(attempt.holds, attempt.holders);
+  // A theme decision keeps every candidate's segment evidence, including the
+  // grants actually used and the one that blocked another candidate.
+  for (const candidate of decision.candidates ?? []) {
+    for (const segment of candidate.segments) cite(segment.holds, segment.holders);
   }
   return [...found.values()].sort((a, b) => order(a.file, b.file) || a.start - b.start);
 }

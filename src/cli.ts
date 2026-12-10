@@ -53,6 +53,11 @@ function deskInput(values: Record<string, string | undefined>): DeskInputs {
   };
 }
 
+function requestCount(report: { screenings: { outcome: string }[] }) {
+  const themes = report.screenings.filter(row => row.outcome === "incomplete").length;
+  return { requests: report.screenings.length, pendingThemes: themes };
+}
+
 async function main(args: string[]): Promise<unknown> {
   if (args.length === 1 && args[0] === "--help") return usage;
   const [command, ...rest] = args;
@@ -69,7 +74,7 @@ async function main(args: string[]): Promise<unknown> {
   const cutoff = integer(values.cutoff, "cutoff", 0, 1_000_000);
   if (command === "preview") return compute(input, cutoff);
   const saved = await issue(input, cutoff, requireValue(values, "output"));
-  return { checksum: saved.checksum, cutoff, requests: saved.report.screenings.length };
+  return { checksum: saved.checksum, cutoff, ...requestCount(saved.report) };
 }
 
 main(process.argv.slice(2)).then(result => {

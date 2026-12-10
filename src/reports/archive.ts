@@ -6,7 +6,7 @@ import { reconcile } from "../exchange/handover.js";
 import { readPolicy } from "../rights/catalogue.js";
 import { replay } from "../rights/register.js";
 import { allocate, type Decision } from "../screening/allocate.js";
-import { deskSummary } from "../screening/summary.js";
+import { deskSummary, themeLicences } from "../screening/summary.js";
 import { readProgramme } from "../screening/requests.js";
 
 export interface DeskInputs {
@@ -47,6 +47,7 @@ export async function compute(input: DeskInputs, cutoff: number) {
   const programme = readProgramme(programmeInput, policy);
   const registry = replay(policy, files.sources, cutoff);
   const screening = allocate(policy, programme, registry, cutoff);
+  const themes = themeLicences(screening.decisions);
   return {
     schema: "screening-desk/1" as const,
     festival: policy.festival,
@@ -66,6 +67,9 @@ export async function compute(input: DeskInputs, cutoff: number) {
       .map(source => reconcile(source, files.handovers.get(source.label), cutoff)),
     filings: registry.decisions,
     screenings: screening.decisions,
+    // Emitted only when theme sessions exist, so a purely single-film report
+    // keeps its earlier shape and still re-verifies from old archives.
+    ...(themes.length ? { themes } : {}),
     usage: screening.usage,
     summary: deskSummary(screening.decisions),
   };
@@ -91,7 +95,7 @@ export async function issue(inputs: DeskInputs, cutoff: number, path: string) {
 function holdReport(value: unknown): Report {
   const report = obj(value, "sealed report");
   fields(report, ["schema", "festival", "cutoff", "inputs", "deliveries", "importFaults",
-    "filings", "screenings", "usage", "handovers", "summary"], "sealed report");
+    "filings", "screenings", "usage", "handovers", "summary", "themes"], "sealed report");
   if (report.schema !== "screening-desk/1") throw new Error("unsupported report schema");
   id(report.festival, "report festival");
   integer(report.cutoff, "report cutoff", 0, 1_000_000);
@@ -103,6 +107,9 @@ function holdReport(value: unknown): Report {
   if (!Array.isArray(inputs.files) || !inputs.files.length) throw new Error("missing source inventory");
   for (const field of ["deliveries", "importFaults", "filings", "screenings", "usage", "handovers"] as const) {
     if (!Array.isArray(report[field])) throw new Error("invalid report collection " + field);
+  }
+  if (report.themes !== undefined && !Array.isArray(report.themes)) {
+    throw new Error("invalid report collection themes");
   }
   obj(report.summary, "desk summary");
   const key = (item: unknown) => id(obj(item, "report screening").id, "report request id");

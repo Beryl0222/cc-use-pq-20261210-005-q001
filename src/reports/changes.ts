@@ -8,13 +8,34 @@ function location(value: Decision | undefined) {
   return chosen ? { room: chosen.room, begin: chosen.begin, end: chosen.end } : null;
 }
 
+function placement(value: Decision | undefined) {
+  if (value?.theme) {
+    return (value.segments ?? []).map(row => ({ position: row.position, film: row.film,
+      edition: row.edition, begin: row.begin, end: row.end }));
+  }
+  return location(value);
+}
+
 function disambig(before: Decision, after: Decision) {
   if (before.outcome !== after.outcome) return "outcome";
+  if (before.theme !== after.theme) return "material";
   if (before.film !== after.film || before.edition !== after.edition || before.track !== after.track) {
     return "material";
   }
-  if (fingerprint(location(before)) !== fingerprint(location(after))) return "slot";
+  if (fingerprint(placement(before)) !== fingerprint(placement(after))) {
+    return before.theme ? "segments" : "slot";
+  }
   return "evidence";
+}
+
+/** The candidate that failed for a theme, and the segment that did it. */
+function themeFailure(value: Decision | undefined) {
+  if (!value?.theme) return null;
+  return (value.candidates ?? []).map(candidate => ({
+    choice: candidate.choice,
+    code: candidate.code,
+    segments: candidate.segments.map(row => ({ position: row.position, film: row.film, code: row.code })),
+  }));
 }
 
 export async function compare(beforePath: string, afterPath: string) {
@@ -32,8 +53,10 @@ export async function compare(beforePath: string, afterPath: string) {
     screenings.push({
       id,
       change: !a ? "added" : !b ? "removed" : disambig(a, b),
-      before: a ? { outcome: a.outcome, slot: location(a), choices: a.attempts.map(row => row.code) } : null,
-      after: b ? { outcome: b.outcome, slot: location(b), choices: b.attempts.map(row => row.code) } : null,
+      before: a ? { outcome: a.outcome, slot: location(a), choices: a.attempts.map(row => row.code),
+        ...(a.theme ? { segments: placement(a), candidates: themeFailure(a) } : {}) } : null,
+      after: b ? { outcome: b.outcome, slot: location(b), choices: b.attempts.map(row => row.code),
+        ...(b.theme ? { segments: placement(b), candidates: themeFailure(b) } : {}) } : null,
     });
   }
   const oldUsed = new Map(before.report.usage.map(row => [row.reference, row.count]));
