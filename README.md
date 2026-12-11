@@ -21,6 +21,8 @@
 
 - 目录 JSON 的顶层有 `festival`、`partners`、`rooms`、`films`。场地含 `id`、`district`、`capacity`、`tracks`。片目含 `id`、`title`、`holders`、`editions`。每个版本登记 `id`、整数分钟 `runtime` 和支持的 `tracks`。
 - 排期 JSON 包含 `requests` 和已确认的 `bookings`。请求含 `id`、`film`、`edition`、`track`、`use`、`seats`、`received`、`priority`、`earliest`、`latest` 和 `choices`。用途取 `lesson` 或 `public`，优先级 1 到 5，越大越先。候选位按提供顺序尝试，每项包含 `id`、`room`、`start`。确认场次登记 `id`、`room`、`begin`、`end`。时段使用左闭右开整数分钟。
+- 主题场写在顶层 `sessions`，也可直接混在 `requests` 里（带 `segments` 即按主题场读取）。主题场含 `id`、`segments`、`use`、`seats`、`received`、`priority`、`earliest`、`latest`、`changeover` 和 `choices`。`segments` 按节目单顺序排列，通常为两段；每段含 `film`、`edition`、`track`，可选 `changeover` 覆盖该段前的换片分钟，可选 `note`。段名、换片说明等多行文字照常使用 JSON 字符串，可含换行。`note` 可写在主题场或段上。候选位 `start` 是整场开场分钟，段与段之间按换片分钟顺推。
+- 主题场是不可拆分的整场：只有每个段落都能排入同一厅、同一候选时段并取得各自全部共同权利人的有效许可时才登记；任一段失败则该候选整场不成立，不占场地、不消授权次数。换片空档计入本场占用，另一场可从整场结束那一分钟开始。`segments` 少于两段时视为整组信息未到齐，结果记为 `incomplete` 并保留收件状态，不按单片试排，也不占资源。旧式单片请求的读取和判断保持不变。
 - 清单 JSON 包含 `sources`。每项包含 `label`、相对 `file`，可选独立 `handover`。交接单格式版本 `screening-handover/1`，还要登记 `file` 标签、`deliveryCount`、`issuedAt` 和 `receipts`。每项收件声明包含 `partner`、`delivery`、`received`、`digest`、`records`。交接单指出实收与声明差异。授权可用性由原始封册和登记规则决定。
 - 交接 CSV 使用 UTF-8。字段内逗号、引号和换行使用双引号包住，引号加倍。记录以 LF 或 CRLF 结束。可以任意切分读取，包括切在一个 UTF-8 字符内部。
 - `OPEN,1,机构,交接号,收件分` 开册，`CLOSE,正文行数,摘要` 结册。册正文摘要是每行原始字节 SHA-256 的 32 字节摘要顺序拼接后再做 SHA-256。册字节指纹额外包括开册和结册。偏移从 0 开始，结束偏移不含在原文内，原文包含换行符。
@@ -31,3 +33,5 @@
 未来收件在历史时点不可见。只有完整封册进入登记。同一机构的同一交接号若出现内容分歧，该收件号进入争议；字节相同的副本只登记一次。修订应连续，停用和授权按登记材料分别撤回，地域、用途和版本范围保持原登记约定。独立交接单有自己的出具时点。保留旧期所用的原始输入，可以重新验证当时的决定。
 
 按优先级、收件时间和编号安排场次。候选位需满足目录、时段、场地能力、无重叠占用、无有效停用及每个共同权利人都有有效授权。未选的候选位不占场地或配额。多个许可同时可用时，优先使用最早到期的合法许可。一期重新计算只使用本期分配结果。调整程序输入后签发新档，再比较差异。档案摘要用来核对内容，独立证据查回同时检查原件完整摘要和所引用的准确字节。
+
+主题场的每份候选在 `attempts` 中保留整场结论，其 `segments` 按节目顺序记录每段的时段、换片分钟、停用与各权利人的许可候选，因此能查清每段用了哪份许可、哪一段导致候选失败。`compare` 会把主题场的段材料或换片改动识别为 `segments`，并在 `failure` 中指出最后一个候选里实际阻断的段与原因；`intake` 按段列出 `position`、`film`、`edition` 和所引用的许可；`evidence` 同时取回整场各段的原始许可字节。主题场在报告中带 `kind: "session"`，旧单片档案不带该字段，摘要与校验保持原样。

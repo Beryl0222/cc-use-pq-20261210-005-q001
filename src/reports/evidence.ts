@@ -24,7 +24,8 @@ function originIdentity(value: unknown): Origin {
 
 function decisionOrigins(decision: Decision) {
   const found = new Map<string, Origin>();
-  for (const attempt of decision.attempts) {
+  const attempts = decision.attempts.flatMap(row => [row, ...(row.segments ?? [])]);
+  for (const attempt of attempts) {
     const cited = [
       ...(attempt.holds ?? []).map(row => row.origin),
       ...(attempt.holders ?? []).flatMap(row => row.candidates.map(item => item.origin)),

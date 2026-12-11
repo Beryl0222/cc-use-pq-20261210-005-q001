@@ -48,13 +48,22 @@ function affectedScreenings(report: Report, partner: string, delivery: string) {
     for (const attempt of screening.attempts) {
       const matches = (origin: { partner: string; delivery: string }) =>
         origin.partner === partner && origin.delivery === delivery;
-      const holds = (attempt.holds ?? []).filter(row => matches(row.origin)).map(row => row.reference);
-      const reviewed = (attempt.holders ?? []).flatMap(row => row.candidates.filter(item => matches(item.origin))
-        .map(item => item.reference));
-      const selected = screening.selected !== attempt.choice ? [] : (attempt.holders ?? [])
-        .flatMap(row => row.selected && matches(row.selected.origin) ? [row.selected.reference] : []);
-      if (holds.length || reviewed.length || selected.length) {
-        usages.push({ choice: attempt.choice, state: attempt.code, holds, reviewed, selected });
+      // A theme session nests one evaluation per segment under its candidate;
+      // each segment is reported separately so staff can see which licence
+      // and which film the receipt reached.
+      const layers = attempt.segments?.length
+        ? attempt.segments.map(segment => ({ ...segment, nested: true }))
+        : [{ ...attempt, nested: false }];
+      for (const layer of layers) {
+        const holds = (layer.holds ?? []).filter(row => matches(row.origin)).map(row => row.reference);
+        const reviewed = (layer.holders ?? []).flatMap(row => row.candidates.filter(item => matches(item.origin))
+          .map(item => item.reference));
+        const selected = screening.selected !== attempt.choice ? [] : (layer.holders ?? [])
+          .flatMap(row => row.selected && matches(row.selected.origin) ? [row.selected.reference] : []);
+        if (holds.length || reviewed.length || selected.length) {
+          usages.push({ choice: attempt.choice, state: layer.code, holds, reviewed, selected,
+            ...(layer.nested ? { position: layer.position, film: layer.film, edition: layer.edition } : {}) });
+        }
       }
     }
     if (usages.length) results.push({ request: screening.id, outcome: screening.outcome, usages });

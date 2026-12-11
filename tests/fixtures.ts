@@ -38,6 +38,41 @@ export function hold(key: string, version = 1, opts: { begin?: number; end?: num
 export const cancel = (key: string, version: number, target = "grant") =>
   ["CANCEL", key, String(version), target, "Written cancellation"];
 
+export function chalkGrant(key = "ChalkPass", opts: { begin?: number; end?: number; count?: number;
+  edition?: string; track?: string; note?: string } = {}) {
+  return ["GRANT", key, "1", "Chalk", opts.edition ?? "Full", "River", opts.track ?? "main", "public",
+    String(opts.begin ?? 170), String(opts.end ?? 260), "40", String(opts.count ?? 3),
+    opts.note ?? "Second feature"];
+}
+
+export const secondCity = () => delivery("CityUnit", "CityExtended", 50, [grant("CityFull", 2, { end: 260 })]);
+export const chalk = () => delivery("GuestArchive", "GuestChalk", 52, [chalkGrant()]);
+// A licence that has already run out by the time the second film would show.
+export const chalkExpired = () =>
+  delivery("GuestArchive", "GuestExpired", 60, [chalkGrant("ChalkExpired", { begin: 100, end: 145 })]);
+// A licence that lapses before the second film of the early slot begins.
+export const chalkEarly = () =>
+  delivery("GuestArchive", "GuestEarly", 60, [chalkGrant("ChalkEarly", { begin: 100, end: 180 })]);
+export const laterNorth = () => delivery("NorthStudio", "NorthExtended", 54, [grant("RiverLater", 2, { end: 300 })]);
+
+export function session(id: string, fields: Partial<{
+  segments: { film: string; edition: string; track: string; changeover?: number; note?: string }[];
+  use: string; seats: number; received: number; priority: number; earliest: number; latest: number;
+  changeover: number; note: string; choices: { id: string; room: string; start: number }[];
+}> = {}) {
+  return {
+    id,
+    segments: [
+      { film: "Reeds", edition: "Full", track: "main" },
+      { film: "Chalk", edition: "Full", track: "main" },
+    ],
+    use: "public", seats: 15, received: 74, priority: 5, earliest: 80, latest: 400,
+    changeover: 10,
+    choices: [choice("Early", 100), choice("Late", 170)],
+    ...fields,
+  };
+}
+
 export const delivery = (partner: string, id: string, received: number, rows: string[][], ending = "\r\n") =>
   pack({ partner, id, received }, rows, ending);
 
@@ -60,6 +95,14 @@ export const initial = delivery("NorthStudio", "NorthOriginal", 40,
 export const city = delivery("CityUnit", "CityOriginal", 45, [grant("CityFull")]);
 export const pause = delivery("NorthStudio", "Notice", 83, [hold("Pause")]);
 export const withdrawal = delivery("NorthStudio", "Withdraw", 96, [cancel("Pause", 2, "hold")]);
+
+export function fixtureSession(overrides: { session?: unknown; requests?: unknown[] } = {}) {
+  return {
+    requests: overrides.requests ?? [],
+    sessions: [overrides.session ?? session("Double")],
+    bookings: [],
+  };
+}
 
 export async function fixture(overrides: { book?: unknown; bytes?: Buffer; withNotice?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "screening-desk-"));

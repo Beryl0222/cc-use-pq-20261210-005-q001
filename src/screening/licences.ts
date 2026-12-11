@@ -3,7 +3,16 @@ import { contains, intersects } from "../rights/catalogue.js";
 import { order } from "../rights/check.js";
 import { reference, type Grant, type Hold } from "../rights/filings.js";
 import type { Registry } from "../rights/register.js";
-import type { Request, Slot } from "./requests.js";
+import type { Slot } from "./requests.js";
+
+/** The material facts a licence check needs, shared by films and session segments. */
+export interface Licensed {
+  film: string;
+  edition: string;
+  track: string;
+  use: string;
+  seats: number;
+}
 
 export interface GrantEvidence {
   holder: string;
@@ -69,7 +78,7 @@ export class LicenceDesk {
     };
   }
 
-  private holder(rows: Grant[], holder: string, slot: Slot, request: Request): HolderResult {
+  private holder(rows: Grant[], holder: string, slot: Slot, request: Licensed): HolderResult {
     const scoped = rows.filter(row => row.origin.partner === holder && row.track === request.track);
     const covering = scoped.filter(row => contains(row, slot));
     const seating = covering.filter(row => row.seats >= request.seats).sort(grantOrder);
@@ -82,7 +91,7 @@ export class LicenceDesk {
       ...(selected ? { selected } : {}) };
   }
 
-  inspect(request: Request, slot: Slot) {
+  inspect(request: Licensed, slot: Slot) {
     const location = key(request.film, request.edition, slot.room.district, request.use);
     const available = this.grants.get(location) ?? [];
     const holds = (this.holds.get(location) ?? []).filter(row => intersects(row, slot))
@@ -92,6 +101,7 @@ export class LicenceDesk {
     return { holds, holders };
   }
 
+  /** Record one use for every holder of a placed screening. */
   commit(holders: HolderResult[]) {
     const selected = holders.map(row => row.selected);
     if (selected.some(row => !row || (this.usages.get(row.reference) ?? 0) !== row.used ||
@@ -101,6 +111,19 @@ export class LicenceDesk {
     for (const row of selected) {
       this.usages.set(row!.reference, row!.used + 1);
     }
+  }
+
+  /**
+   * Snapshot the counters so a multi-segment session can tentatively record
+   * earlier segments and still leave no trace if a later segment fails.
+   */
+  checkpoint() {
+    return new Map(this.usages);
+  }
+
+  restore(snapshot: ReadonlyMap<string, number>) {
+    this.usages.clear();
+    for (const [reference, count] of snapshot) this.usages.set(reference, count);
   }
 
   usage() {

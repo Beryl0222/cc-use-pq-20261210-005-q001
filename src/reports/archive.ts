@@ -53,9 +53,14 @@ export async function compute(input: DeskInputs, cutoff: number) {
     cutoff,
     inputs: {
       policy: fingerprint(policy),
+      // Omitting an empty session list keeps the digest of earlier
+      // single-film programmes byte-for-byte reproducible.
       programme: fingerprint({
         bookings: programme.bookings,
         requests: programme.requests.slice().sort((a, b) => order(a.id, b.id)),
+        ...(programme.sessions.length ? {
+          sessions: programme.sessions.slice().sort((a, b) => order(a.id, b.id)),
+        } : {}),
       }),
       files: sourcesByName(files.sources),
       handovers: fingerprint([...files.handovers].sort(([a], [b]) => order(a, b))),
@@ -108,6 +113,14 @@ function holdReport(value: unknown): Report {
   const key = (item: unknown) => id(obj(item, "report screening").id, "report request id");
   const ids = report.screenings as unknown[];
   if (new Set(ids.map(key)).size !== ids.length) throw new Error("duplicate report request");
+  for (const item of ids) {
+    const screening = obj(item, "report screening");
+    // Older single-film reports have no kind; theme sessions must declare one
+    // so they are never mistaken for an ordinary screening.
+    if (screening.kind !== undefined && screening.kind !== "screening" && screening.kind !== "session") {
+      throw new Error("invalid report screening kind");
+    }
+  }
   return report as unknown as Report;
 }
 

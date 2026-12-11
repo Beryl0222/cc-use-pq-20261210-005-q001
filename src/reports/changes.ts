@@ -1,5 +1,5 @@
 import { order } from "../rights/check.js";
-import type { Decision } from "../screening/allocate.js";
+import type { Attempt, Decision } from "../screening/allocate.js";
 import { intakeChanges } from "./intake.js";
 import { fingerprint, readSeal } from "./archive.js";
 
@@ -8,13 +8,40 @@ function location(value: Decision | undefined) {
   return chosen ? { room: chosen.room, begin: chosen.begin, end: chosen.end } : null;
 }
 
+function attemptCodes(decision: Decision) {
+  return decision.attempts.map(row => row.segments?.length
+    ? { choice: row.choice, code: row.code, segments: row.segments.map(segment => segment.code) }
+    : row.code);
+}
+
 function disambig(before: Decision, after: Decision) {
   if (before.outcome !== after.outcome) return "outcome";
+  if ((before.kind ?? "screening") !== (after.kind ?? "screening")) return "kind";
   if (before.film !== after.film || before.edition !== after.edition || before.track !== after.track) {
     return "material";
   }
+  if (fingerprint(before.segments ?? []) !== fingerprint(after.segments ?? [])) return "segments";
   if (fingerprint(location(before)) !== fingerprint(location(after))) return "slot";
   return "evidence";
+}
+
+/** The candidate and, for a theme session, the segment that blocked it. */
+function failure(decision: Decision | undefined) {
+  if (!decision || decision.outcome !== "refused") return null;
+  const last = decision.attempts.at(-1);
+  if (!last) return null;
+  const blocked = last.segments?.find(row => row.code !== "available" && row.code !== "not_reached");
+  return {
+    choice: last.choice,
+    code: last.code,
+    ...(blocked ? { position: blocked.position, film: blocked.film, segment: blocked.code } : {}),
+  };
+}
+
+function attempts(decision: Decision | undefined) {
+  if (!decision) return null;
+  return { outcome: decision.outcome, slot: location(decision), choices: attemptCodes(decision),
+    failure: failure(decision) };
 }
 
 export async function compare(beforePath: string, afterPath: string) {
@@ -32,8 +59,8 @@ export async function compare(beforePath: string, afterPath: string) {
     screenings.push({
       id,
       change: !a ? "added" : !b ? "removed" : disambig(a, b),
-      before: a ? { outcome: a.outcome, slot: location(a), choices: a.attempts.map(row => row.code) } : null,
-      after: b ? { outcome: b.outcome, slot: location(b), choices: b.attempts.map(row => row.code) } : null,
+      before: attempts(a),
+      after: attempts(b),
     });
   }
   const oldUsed = new Map(before.report.usage.map(row => [row.reference, row.count]));
